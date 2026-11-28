@@ -29,7 +29,7 @@ from openpyxl.styles import Font, PatternFill
 from exporter.excel_conditional_formats import ColumnConditionalFormat
 from exporter.excel_formulas import FormulaColumn, SummaryFormula, OverallFormula
 
-from config.data_config import NAME_COL, TARGET_MONTH
+from config.data_config import HIRE_DATE_COL, NAME_COL, TARGET_MONTH
 
 
 # 직원 이름별로 개인 워크시트를 만들고 대상 월을 출력 파일명에 사용한다.
@@ -139,18 +139,28 @@ personal_formula_columns = [
     ),
     FormulaColumn(
         header="주휴인정시간",
-        # 일요일 행에서 직전 평일 5일 모두 소정근무가 있으면 8시간을 인정한다.
+        # 일요일 행에서 직전 평일 5일 각각의 소정근무시간과
+        # 휴일근무시간 합계가 8시간 이상이면 주휴 8시간을 인정한다.
         formula=lambda ctx: (
             f'=IFERROR(IF(AND('
             f'{ctx.cell("요일")}="일",'
-            f'COUNTIF(OFFSET({ctx.cell("소정근무시간")},-6,0,5,1),">0")=5'
+            f'SUMPRODUCT(--(('
+            f'OFFSET({ctx.cell("소정근무시간")},-6,0,5,1)+'
+            f'OFFSET({ctx.cell("휴일근무시간")},-6,0,5,1)'
+            f')>=8))=5'
             f'),8,0),0)'
         ),
         number_format="0",
     ),
     FormulaColumn(
         header="공휴일인정시간",
-        formula=lambda ctx: f"=IF({ctx.cell("공휴일")} = 1, 8, 0)",
+        # 입사일 이전의 공휴일은 인정하지 않는다. 입사일이 비어 있으면
+        # 기존 데이터와의 호환을 위해 종전처럼 공휴일 8시간을 인정한다.
+        formula=lambda ctx: (
+            f'=IF(AND({ctx.cell("공휴일")}=1,'
+            f'OR({ctx.cell(HIRE_DATE_COL)}="",'
+            f'DATEVALUE({ctx.cell("근무일자")})>={ctx.cell(HIRE_DATE_COL)})),8,0)'
+        ),
         number_format="0",
     ),
     FormulaColumn(
