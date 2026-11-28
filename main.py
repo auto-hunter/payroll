@@ -6,6 +6,7 @@ from config.data_config import (
     DEDUCTION_COL,
     USER_ID_COL,
     NATIONALITY_COL,
+    HIRE_DATE_COL,
     PERSONAL_SHEET_COMMENTS,
     DEFAULT_PERSONAL_SHEET_COMMENT,
 )
@@ -42,8 +43,30 @@ print(df_commute.shape)
 df_deductions = pd.read_excel(DEDUCT_FILE_NAME)
 if NATIONALITY_COL not in df_deductions.columns:
     raise KeyError(f"공제 정보에 {NATIONALITY_COL} 컬럼이 없습니다.")
+if HIRE_DATE_COL not in df_deductions.columns:
+    raise KeyError(f"공제 정보에 {HIRE_DATE_COL} 컬럼이 없습니다.")
 
 df_deductions[USER_ID_COL] = df_deductions[USER_ID_COL].astype(str).str.zfill(4) # 사용자ID를 4자리 문자열로 변환
+df_commute[USER_ID_COL] = df_commute[USER_ID_COL].astype(str).str.zfill(4)
+
+# 개인 시트의 일자별 수식에서 입사일을 참조할 수 있도록 직원 마스터와 결합한다.
+raw_hire_dates = df_deductions[HIRE_DATE_COL]
+parsed_hire_dates = pd.to_datetime(raw_hire_dates, errors="coerce")
+nonblank_hire_dates = raw_hire_dates.notna() & raw_hire_dates.astype(str).str.strip().ne("")
+invalid_hire_dates = nonblank_hire_dates & parsed_hire_dates.isna()
+if invalid_hire_dates.any():
+    invalid_user_ids = df_deductions.loc[invalid_hire_dates, USER_ID_COL].tolist()
+    raise ValueError(f"입사일을 날짜로 변환할 수 없습니다: {invalid_user_ids}")
+
+employee_hire_dates = df_deductions[[USER_ID_COL]].copy()
+employee_hire_dates[HIRE_DATE_COL] = parsed_hire_dates
+df_commute = df_commute.merge(
+    employee_hire_dates,
+    on=USER_ID_COL,
+    how="left",
+    validate="many_to_one",
+)
+
 personal_comments = {
     row[USER_ID_COL]: PERSONAL_SHEET_COMMENTS.get(
         str(row[NATIONALITY_COL]).strip(),

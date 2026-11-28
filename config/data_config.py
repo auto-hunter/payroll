@@ -27,6 +27,7 @@ DEDUCTION_COL = [
 ]
 USER_ID_COL = "사용자ID"
 NATIONALITY_COL = "국적"
+HIRE_DATE_COL = "입사일"
 
 # 개인 급여 명세서 하단에 표시할 국적별 안내문이다.
 DEFAULT_PERSONAL_SHEET_COMMENT = "이번 한 달도 동안 고생 많으셨습니다. 감사합니다."
