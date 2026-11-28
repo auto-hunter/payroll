@@ -188,6 +188,19 @@ personal_summary_formulas = [
     ),
     payroll_lookup_summary("통상시급", start_row=3, default=10320),
     SummaryFormula(
+        label="출퇴근누락횟수",
+        # 출근·퇴근 태그 중 한쪽만 있는 행을 누락으로 집계한다.
+        # 둘 다 빈 달력 행은 휴무일일 수 있으므로 제외한다.
+        formula=lambda ctx: (
+            f'=COUNTIFS({ctx.column_range("출근시간")},"<>",'
+            f'{ctx.column_range("퇴근시간")},"")+'
+            f'COUNTIFS({ctx.column_range("출근시간")},"",'
+            f'{ctx.column_range("퇴근시간")},"<>")'
+        ),
+        number_format="0",
+        start_row=4,
+    ),
+    SummaryFormula(
         label="소정근무시간합계",
         formula=lambda ctx: (
             f"=SUM({ctx.column_range('소정근무시간')})"
