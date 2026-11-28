@@ -12,18 +12,30 @@ def _adjust_hour_by_min(
     mode: str = "round",
     thresh_min: int = 5,
 ) -> pd.Timestamp:
-    """분 단위 값을 기준으로 시간을 보정한다."""
+    """출퇴근 시간을 정시 단위로 보정한다.
+
+    ``round``는 출근 시간에 사용한다. 분이 ``thresh_min``보다 작으면
+    현재 정시로 내리고, 그 외에는 다음 정시로 올린다. 기본값 5분 기준으로
+    08:04는 08:00, 08:05는 09:00이 된다.
+
+    ``floor``는 퇴근 시간에 사용한다. ``thresh_min=56``으로 호출하면
+    55분까지는 현재 정시로 내리고, 56분부터는 다음 정시로 올린다.
+    예를 들어 18:55는 18:00, 18:56은 19:00이 된다.
+    결측값은 그대로 반환한다.
+    """
     if pd.isna(ts):
         return pd.NaT
 
     ts = pd.Timestamp(ts)
     if mode == "round":
+        # 출근 태그: 정시 직후의 짧은 유예시간만 현재 시간으로 인정한다.
         if ts.minute < thresh_min:
             return ts.floor("h")
         return ts.floor("h") + pd.Timedelta(hours=1)
 
     if mode == "floor":
-        if ts.minute < 56:
+        # 퇴근 태그: 전달받은 분 경계부터 다음 시간으로 인정한다.
+        if ts.minute < thresh_min:
             return ts.floor("h")
         return ts.floor("h") + pd.Timedelta(hours=1)
 
@@ -41,9 +53,9 @@ def adjust_commute_time_columns(df: pd.DataFrame) -> pd.DataFrame:
 
     working = df.copy()
     working[ACTUAL_START_COL] = working[START_COL].map(
-        lambda x: _adjust_hour_by_min(x, mode="round")
+        lambda x: _adjust_hour_by_min(x, mode="round", thresh_min=2)
     )
     working[ACTUAL_END_COL] = working[END_COL].map(
-        lambda x: _adjust_hour_by_min(x, mode="floor")
+        lambda x: _adjust_hour_by_min(x, mode="floor", thresh_min=56)
     )
     return working
