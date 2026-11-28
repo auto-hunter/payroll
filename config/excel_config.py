@@ -597,5 +597,53 @@ personal_conditional_formats = [
             ],
             fill=red_fill,
         ),
-    )
+    ),
+    ColumnConditionalFormat(
+        column="실출근시간",
+        # 주간 08시/야간 19시 출근 기준에서 1시간 이상 차이 나면 표시한다.
+        rule=FormulaRule(
+            formula=[
+                'AND('
+                'INDEX(2:2,1,MATCH("실출근시간",$1:$1,0))<>"",'
+                'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"일",'
+                'IF('
+                'INDEX(2:2,1,MATCH("야간근무시간",$1:$1,0))>=1,'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)<=18/24,'
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)>=20/24'
+                '),'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)<=7/24,'
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)>=9/24'
+                ')'
+                ')'
+                ')'
+            ],
+            font=red_font,
+        ),
+    ),
+    ColumnConditionalFormat(
+        column="실퇴근시간",
+        # 주간 19시/야간 익일 08시 퇴근 기준에서 1시간 이상 차이 나면 표시한다.
+        rule=FormulaRule(
+            formula=[
+                'AND('
+                'INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0))<>"",'
+                'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"일",'
+                'IF('
+                'INDEX(2:2,1,MATCH("야간근무시간",$1:$1,0))>=1,'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)<=7/24,'
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)>=9/24'
+                '),'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)<=18/24,'
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)>=20/24'
+                ')'
+                ')'
+                ')'
+            ],
+            font=red_font,
+        ),
+    ),
 ]
