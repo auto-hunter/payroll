@@ -152,7 +152,7 @@ def _write_personal_comment(
     worksheet.merge_cells(
         start_row=comment_row,
         start_column=1,
-        end_row=comment_row,
+        end_row=comment_row + 2,
         end_column=end_column,
     )
     cell = worksheet.cell(comment_row, 1, text)
@@ -163,7 +163,6 @@ def _write_personal_comment(
         end_color="FFF2F2F2",
         fill_type="solid",
     )
-    worksheet.row_dimensions[comment_row].height = 36
 
 
 def write_dataframe_by_name(
