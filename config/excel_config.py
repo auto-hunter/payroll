@@ -29,7 +29,13 @@ from openpyxl.styles import Font, PatternFill
 from exporter.excel_conditional_formats import ColumnConditionalFormat
 from exporter.excel_formulas import FormulaColumn, SummaryFormula, OverallFormula
 
-from config.data_config import HIRE_DATE_COL, NAME_COL, TARGET_MONTH
+from config.data_config import (
+    HIRE_DATE_COL,
+    NAME_COL,
+    SEOKDO,
+    SEOKDO_OTHER_ALLOWANCE,
+    TARGET_MONTH,
+)
 
 
 # 직원 이름별로 개인 워크시트를 만들고 대상 월을 출력 파일명에 사용한다.
@@ -60,6 +66,16 @@ def payroll_lookup_summary(label, start_row, default=0):
         number_format="#,##0",
         start_row=start_row,
     )
+
+
+def named_employee_allowance(ctx, names, amount):
+    """이름이 대상자 명단에 있으면 고정 수당을 반환하는 수식을 만든다."""
+    employee_name = f"INDEX({ctx.column_range(NAME_COL)},1)"
+    conditions = ",".join(
+        f'{employee_name}="{str(name).replace(chr(34), chr(34) * 2)}"'
+        for name in names
+    )
+    return f"=IF(OR({conditions}),{amount},0)" if conditions else "=0"
 
 # ---------------------------------------------------------------------------
 # 개인 시트: 일자별 근무시간 계산 열
@@ -315,8 +331,10 @@ personal_summary_formulas = [
     ),
     SummaryFormula(
         label="기타수당",
-        formula=lambda ctx: (
-            f"=0"
+        formula=lambda ctx: named_employee_allowance(
+            ctx,
+            SEOKDO,
+            SEOKDO_OTHER_ALLOWANCE,
         ),
         number_format="#,##0",
         start_row=20,
