@@ -29,7 +29,13 @@ from openpyxl.styles import Font, PatternFill
 from exporter.excel_conditional_formats import ColumnConditionalFormat
 from exporter.excel_formulas import FormulaColumn, SummaryFormula, OverallFormula
 
-from config.data_config import HIRE_DATE_COL, NAME_COL, TARGET_MONTH
+from config.data_config import (
+    HIRE_DATE_COL,
+    NAME_COL,
+    SEOKDO,
+    SEOKDO_OTHER_ALLOWANCE,
+    TARGET_MONTH,
+)
 
 
 # 직원 이름별로 개인 워크시트를 만들고 대상 월을 출력 파일명에 사용한다.
@@ -60,6 +66,16 @@ def payroll_lookup_summary(label, start_row, default=0):
         number_format="#,##0",
         start_row=start_row,
     )
+
+
+def named_employee_allowance(ctx, names, amount):
+    """이름이 대상자 명단에 있으면 고정 수당을 반환하는 수식을 만든다."""
+    employee_name = f"INDEX({ctx.column_range(NAME_COL)},1)"
+    conditions = ",".join(
+        f'{employee_name}="{str(name).replace(chr(34), chr(34) * 2)}"'
+        for name in names
+    )
+    return f"=IF(OR({conditions}),{amount},0)" if conditions else "=0"
 
 # ---------------------------------------------------------------------------
 # 개인 시트: 일자별 근무시간 계산 열
@@ -188,6 +204,19 @@ personal_summary_formulas = [
     ),
     payroll_lookup_summary("통상시급", start_row=3, default=10320),
     SummaryFormula(
+        label="출퇴근누락횟수",
+        # 출근·퇴근 태그 중 한쪽만 있는 행을 누락으로 집계한다.
+        # 둘 다 빈 달력 행은 휴무일일 수 있으므로 제외한다.
+        formula=lambda ctx: (
+            f'=COUNTIFS({ctx.column_range("출근시간")},"<>",'
+            f'{ctx.column_range("퇴근시간")},"")+'
+            f'COUNTIFS({ctx.column_range("출근시간")},"",'
+            f'{ctx.column_range("퇴근시간")},"<>")'
+        ),
+        number_format="0",
+        start_row=4,
+    ),
+    SummaryFormula(
         label="소정근무시간합계",
         formula=lambda ctx: (
             f"=SUM({ctx.column_range('소정근무시간')})"
@@ -302,8 +331,10 @@ personal_summary_formulas = [
     ),
     SummaryFormula(
         label="기타수당",
-        formula=lambda ctx: (
-            f"=0"
+        formula=lambda ctx: named_employee_allowance(
+            ctx,
+            SEOKDO,
+            SEOKDO_OTHER_ALLOWANCE,
         ),
         number_format="#,##0",
         start_row=20,
@@ -584,5 +615,53 @@ personal_conditional_formats = [
             ],
             fill=red_fill,
         ),
-    )
+    ),
+    ColumnConditionalFormat(
+        column="실출근시간",
+        # 주간 08시/야간 19시 출근 기준에서 1시간 이상 차이 나면 표시한다.
+        rule=FormulaRule(
+            formula=[
+                'AND('
+                'INDEX(2:2,1,MATCH("실출근시간",$1:$1,0))<>"",'
+                'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"일",'
+                'IF('
+                'INDEX(2:2,1,MATCH("야간근무시간",$1:$1,0))>=1,'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)<=18/24,'
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)>=20/24'
+                '),'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)<=7/24,'
+                'MOD(INDEX(2:2,1,MATCH("실출근시간",$1:$1,0)),1)>=9/24'
+                ')'
+                ')'
+                ')'
+            ],
+            font=red_font,
+        ),
+    ),
+    ColumnConditionalFormat(
+        column="실퇴근시간",
+        # 주간 19시/야간 익일 08시 퇴근 기준에서 1시간 이상 차이 나면 표시한다.
+        rule=FormulaRule(
+            formula=[
+                'AND('
+                'INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0))<>"",'
+                'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"일",'
+                'IF('
+                'INDEX(2:2,1,MATCH("야간근무시간",$1:$1,0))>=1,'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)<=7/24,'
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)>=9/24'
+                '),'
+                'OR('
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)<=18/24,'
+                'MOD(INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0)),1)>=20/24'
+                ')'
+                ')'
+                ')'
+            ],
+            font=red_font,
+        ),
+    ),
 ]

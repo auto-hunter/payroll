@@ -52,6 +52,10 @@ TAEIL_CABLE = [
 ]
 TAEIL_MATERIAL = ["심상복","최영일","지노","하디","다낭","존 폴","와유디","이반","아디"]
 
+# SEOKDO 대상자에게 지급할 개인 시트 기타수당 설정
+SEOKDO = ["알존", "노닐", "도니", "에르딘", "누리스", "아디"]
+SEOKDO_OTHER_ALLOWANCE = 100000
+
 # 2.2 필터링 규칙 설정
     # - exclude: 해당 값이면 제거
     # - include: 해당 값일 때만 유지
@@ -72,6 +76,21 @@ ACTUAL_START_COL = "실출근시간"
 ACTUAL_END_COL = "실퇴근시간"
 NAME_COL = "이름"
 COMPANY_COL = "등록사업장"
+INFERRED_SHIFT_COL = "근무조판단"
+COMMUTE_VALIDATION_REASON_COL = "출퇴근검증사유"
+
+# 파싱된 출퇴근 기록의 주간·야간조 검증 기준이다.
+COMMUTE_VALIDATION_TOLERANCE = "2h"
+COMMUTE_SHIFT_SCHEDULES = {
+    "주간": {
+        START_COL: "8h",
+        END_COL: "19h",
+    },
+    "야간": {
+        START_COL: "19h",
+        END_COL: "1d 8h",
+    },
+}
 
 # 3.2 출입 참고 로그 설정
 # 누락 출퇴근시간 추천에는 일반 출입 기록만 사용한다.
