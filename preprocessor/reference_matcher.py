@@ -26,7 +26,15 @@ def add_nearest_reference_logs(
     reference_df: pd.DataFrame,
     tolerance: str | pd.Timedelta | None = REFERENCE_LOG_TOLERANCE,
 ) -> pd.DataFrame:
-    """한쪽만 누락된 출퇴근 기록에 가장 가까운 출입 참고시간을 추가한다."""
+    """한쪽만 누락된 출퇴근 기록에 가장 가까운 출입 참고시간을 추가한다.
+
+    존재하는 출근 또는 퇴근 시간을 요일·교대일별 근무 일정과 비교해
+    가장 가능성 높은 근무 형태를 먼저 선택한다. 그 일정의 누락 예정
+    시각을 기준으로 동일 사용자의 일반 출입 기록 중 가장 가까운 값을
+    ``출근참고시간`` 또는 ``퇴근참고시간``에 기록한다. 둘 다 있거나
+    둘 다 없는 행, 일정을 특정할 수 없는 행, 허용 오차를 넘는 기록은
+    추천하지 않는다.
+    """
     if commute_df is None:
         return pd.DataFrame()
 
@@ -149,6 +157,7 @@ def add_nearest_reference_logs(
 
         has_start = pd.notna(actual_times[START_COL].iloc[position])
         has_end = pd.notna(actual_times[END_COL].iloc[position])
+        # 한쪽만 있어야 나머지 한쪽의 근무 일정을 추정할 수 있다.
         if has_start == has_end:
             continue
 
@@ -166,6 +175,7 @@ def add_nearest_reference_logs(
 
         known_time = actual_times[known_time_col].iloc[position]
         schedule_candidates = []
+        # 존재하는 시간이 예정 시간의 허용 범위에 드는 일정만 후보로 남긴다.
         for anchor_date in anchor_dates:
             for schedule_name, rule in _get_schedules(anchor_date).items():
                 scheduled_known_time = anchor_date + pd.Timedelta(rule[known_time_col])
@@ -193,6 +203,7 @@ def add_nearest_reference_logs(
         if nearest is None:
             continue
 
+        # 예정된 누락 시각과 가장 가까운 일반 출입·외출·복귀 로그를 참고값으로 쓴다.
         reference, _ = nearest
         reference_time_col = REFERENCE_OUTPUT_COLUMNS[missing_time_col]
         working.iat[position, working.columns.get_loc(reference_time_col)] = (
