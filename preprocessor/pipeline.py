@@ -10,7 +10,10 @@ from preprocessor.calendar_enricher import (
     fill_missing_dates,
     filter_work_records_by_target_month,
 )
-from preprocessor.commute_parser import parse_commute_logs_sequential
+from preprocessor.commute_parser import (
+    parse_commute_logs_sequential,
+    validate_and_correct_commute_records,
+)
 from preprocessor.raw_cleaner import add_company_column, filter_rows
 from preprocessor.reference_matcher import add_nearest_reference_logs
 from preprocessor.time_adjuster import adjust_commute_time_columns
@@ -22,6 +25,7 @@ def preprocess_commute_logs(raw_df: pd.DataFrame) -> pd.DataFrame:
     df = filter_rows(df)
     # df = parse_commute_logs(df)
     df = parse_commute_logs_sequential(df)
+    df = validate_and_correct_commute_records(df)
     df = filter_work_records_by_target_month(df)
     df = add_weekday_column(df)
     df = adjust_commute_time_columns(df)

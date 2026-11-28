@@ -6,12 +6,179 @@ import pandas as pd
 
 from config.data_config import (
     COMPANY_COL,
+    COMMUTE_SHIFT_SCHEDULES,
+    COMMUTE_VALIDATION_REASON_COL,
+    COMMUTE_VALIDATION_TOLERANCE,
     END_COL,
+    INFERRED_SHIFT_COL,
     INPUT_FILE_REQUIRED_COLUMNS,
     MAX_WORK_HOURS,
     START_COL,
+    USER_ID_COL,
     WORK_DATE_COL,
 )
+
+
+def _shift_week_start(
+    work_date: pd.Timestamp,
+    shift: str | None = None,
+) -> pd.Timestamp:
+    """근무조 판단용 주차를 반환한다.
+
+    일요일 야간 근무는 다음 주 근무조의 근거이므로 다음 날
+    월요일에 귀속시키고, 월~토요일은 해당 주 월요일에 귀속시킨다.
+    """
+    normalized = pd.Timestamp(work_date).normalize()
+    if normalized.weekday() == 6 and shift == "야간":
+        return normalized + pd.Timedelta(days=1)
+    return normalized - pd.Timedelta(days=normalized.weekday())
+
+
+def validate_and_correct_commute_records(df: pd.DataFrame) -> pd.DataFrame:
+    """파싱 결과의 주간·야간조 일치 여부를 검증하고 명확한 날짜만 보정한다.
+
+    사용자별·주차별 완성된 기록의 출근 시각을 기준으로 근무조를
+    판단한다. 야간조의 예정 퇴근시간과 일치하는 퇴근만 있는 행은
+    근무일자를 전날로 보정한다. 누락 출근·퇴근시간은 새로 만들지 않는다.
+    """
+    if df is None or df.empty:
+        result = df.copy() if df is not None else pd.DataFrame()
+        result[INFERRED_SHIFT_COL] = pd.Series(dtype="object")
+        result[COMMUTE_VALIDATION_REASON_COL] = pd.Series(dtype="object")
+        return result
+
+    required_columns = (USER_ID_COL, WORK_DATE_COL, START_COL, END_COL)
+    missing_columns = [column for column in required_columns if column not in df.columns]
+    if missing_columns:
+        raise KeyError(
+            f"출퇴근 검증에 필요한 컬럼이 없습니다: {', '.join(missing_columns)}"
+        )
+
+    working = df.copy()
+    starts = pd.to_datetime(working[START_COL], errors="coerce")
+    ends = pd.to_datetime(working[END_COL], errors="coerce")
+    work_dates = pd.to_datetime(working[WORK_DATE_COL], errors="coerce").dt.normalize()
+    if work_dates.isna().any():
+        raise ValueError(f"{WORK_DATE_COL} 컬럼에 날짜로 변환할 수 없는 값이 있습니다.")
+
+    tolerance = pd.Timedelta(COMMUTE_VALIDATION_TOLERANCE)
+    working[WORK_DATE_COL] = work_dates
+    working[INFERRED_SHIFT_COL] = ""
+    working[COMMUTE_VALIDATION_REASON_COL] = ""
+
+    def expected_time(work_date, shift, column):
+        return work_date + pd.Timedelta(COMMUTE_SHIFT_SCHEDULES[shift][column])
+
+    # 완성된 기록 중 출근 시간이 허용 범위에 드는 기록만 근무조 판단에 사용한다.
+    shift_evidence = []
+    complete_mask = starts.notna() & ends.notna()
+    for index in working.index[complete_mask]:
+        distances = {
+            shift: abs(starts.loc[index] - expected_time(work_dates.loc[index], shift, START_COL))
+            for shift in COMMUTE_SHIFT_SCHEDULES
+        }
+        nearest_shift = min(distances, key=distances.get)
+        if distances[nearest_shift] <= tolerance:
+            shift_evidence.append(
+                {
+                    USER_ID_COL: working.at[index, USER_ID_COL],
+                    "_주차": _shift_week_start(
+                        work_dates.loc[index], nearest_shift
+                    ),
+                    "_근무조": nearest_shift,
+                }
+            )
+
+    shift_by_user_week = {}
+    if shift_evidence:
+        evidence_df = pd.DataFrame(shift_evidence)
+        for key, group in evidence_df.groupby([USER_ID_COL, "_주차"], sort=False):
+            counts = group["_근무조"].value_counts()
+            # 주간·야간 근거 수가 같으면 근무조를 자동 판단하지 않는다.
+            if len(counts) > 1 and counts.iloc[0] == counts.iloc[1]:
+                continue
+            shift_by_user_week[key] = counts.index[0]
+
+    for index in working.index:
+        work_date = work_dates.loc[index]
+        start_time = starts.loc[index]
+        end_time = ends.loc[index]
+        user_id = working.at[index, USER_ID_COL]
+
+        # 퇴근만 있는 행은 전날 야간근무일 수 있으므로 두 주차를 확인한다.
+        current_week = _shift_week_start(work_date)
+        previous_date = work_date - pd.Timedelta(days=1)
+        previous_week = _shift_week_start(previous_date, "야간")
+        current_shift = shift_by_user_week.get((user_id, current_week))
+        if work_date.weekday() == 6:
+            next_week = _shift_week_start(work_date, "야간")
+            if shift_by_user_week.get((user_id, next_week)) == "야간":
+                current_shift = "야간"
+        previous_shift = shift_by_user_week.get((user_id, previous_week))
+
+        if pd.isna(start_time) and pd.notna(end_time) and previous_shift == "야간":
+            expected_end = expected_time(previous_date, "야간", END_COL)
+            if abs(end_time - expected_end) <= tolerance:
+                working.at[index, WORK_DATE_COL] = previous_date
+                working.at[index, INFERRED_SHIFT_COL] = "야간"
+                working.at[index, COMMUTE_VALIDATION_REASON_COL] = (
+                    "야간조 익일 퇴근: 근무일자를 전날로 보정"
+                )
+                continue
+
+        shift = current_shift
+        if shift is None:
+            if pd.isna(start_time) != pd.isna(end_time):
+                working.at[index, COMMUTE_VALIDATION_REASON_COL] = "근무조 판단 근거 부족"
+            continue
+
+        # 퇴근으로 파싱됐지만 해당 근무조의 예정 출근시간과
+        # 명확히 일치하면 출근 태그로 재분류한다.
+        if pd.isna(start_time) and pd.notna(end_time):
+            scheduled_start = expected_time(work_date, shift, START_COL)
+            if abs(end_time - scheduled_start) <= tolerance:
+                working.at[index, START_COL] = end_time
+                working.at[index, END_COL] = pd.NaT
+                working.at[index, INFERRED_SHIFT_COL] = shift
+                working.at[index, COMMUTE_VALIDATION_REASON_COL] = (
+                    f"{shift}조 예정 출근시간 일치: 퇴근→출근 보정"
+                )
+                continue
+
+        # 출근으로 파싱된 시각이 예정 퇴근시간과 일치하면
+        # 퇴근 태그로 재분류한다. 야간조 익일 퇴근은 근무일자도 전날로 보정한다.
+        if pd.notna(start_time) and pd.isna(end_time):
+            scheduled_end = expected_time(work_date, shift, END_COL)
+            corrected_work_date = work_date
+            if shift == "야간" and previous_shift == "야간":
+                previous_scheduled_end = expected_time(previous_date, "야간", END_COL)
+                if abs(start_time - previous_scheduled_end) <= tolerance:
+                    scheduled_end = previous_scheduled_end
+                    corrected_work_date = previous_date
+
+            if abs(start_time - scheduled_end) <= tolerance:
+                working.at[index, START_COL] = pd.NaT
+                working.at[index, END_COL] = start_time
+                working.at[index, WORK_DATE_COL] = corrected_work_date
+                working.at[index, INFERRED_SHIFT_COL] = shift
+                working.at[index, COMMUTE_VALIDATION_REASON_COL] = (
+                    f"{shift}조 예정 퇴근시간 일치: 출근→퇴근 보정"
+                )
+                continue
+
+        working.at[index, INFERRED_SHIFT_COL] = shift
+        reasons = []
+        if pd.notna(start_time):
+            scheduled_start = expected_time(work_date, shift, START_COL)
+            if abs(start_time - scheduled_start) > tolerance:
+                reasons.append(f"{shift}조 출근시간 불일치")
+        if pd.notna(end_time):
+            scheduled_end = expected_time(work_date, shift, END_COL)
+            if abs(end_time - scheduled_end) > tolerance:
+                reasons.append(f"{shift}조 퇴근시간 불일치")
+        working.at[index, COMMUTE_VALIDATION_REASON_COL] = ", ".join(reasons)
+
+    return working
 
 
 def parse_commute_logs_sequential(df: pd.DataFrame) -> pd.DataFrame:
