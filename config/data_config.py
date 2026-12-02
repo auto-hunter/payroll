@@ -1,12 +1,12 @@
 # 데이터파일 이름
 
-INPUT_FILE_NAME = "caps_rawdata_2610_02.xls"
+INPUT_FILE_NAME = "caps_rawdata_2611_01.xls"
 DEDUCT_FILE_NAME = "master_factory_worker.xlsx"
 
 # 1. 월별 설정
-TARGET_MONTH = "2026-10" # 계산 월
-HOLIDAY_DATES = ["2026-10-03", "2026-10-05", "2026-10-09"] # 공휴일
-SHIFT_DATES = ["2026-10-04", "2026-10-25"] # 교대일
+TARGET_MONTH = "2026-11" # 계산 월
+HOLIDAY_DATES = [] # 공휴일
+SHIFT_DATES = ["2026-11-08", "2026-11-15", "2026-11-22"] # 교대일
 
 
 # 2. 캡스 파일 설정

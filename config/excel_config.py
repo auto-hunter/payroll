@@ -648,6 +648,7 @@ personal_conditional_formats = [
                 'AND('
                 'INDEX(2:2,1,MATCH("실퇴근시간",$1:$1,0))<>"",'
                 'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"일",'
+                'INDEX(2:2,1,MATCH("요일",$1:$1,0))<>"토",'
                 'IF('
                 'INDEX(2:2,1,MATCH("야간근무시간",$1:$1,0))>=1,'
                 'OR('
