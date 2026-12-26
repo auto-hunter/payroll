@@ -155,15 +155,15 @@ personal_formula_columns = [
     ),
     FormulaColumn(
         header="주휴인정시간",
-        # 일요일 행에서 직전 평일 5일 각각의 소정근무시간과
-        # 휴일근무시간 합계가 8시간 이상이면 주휴 8시간을 인정한다.
+        # 일요일 행에서 직전 월~토 6일 중 실근무일이 5일 이상이고
+        # 소정근무시간과 휴일근무시간 합계가 40시간 이상이면
+        # 주휴 8시간을 인정한다.
         formula=lambda ctx: (
             f'=IFERROR(IF(AND('
             f'{ctx.cell("요일")}="일",'
-            f'SUMPRODUCT(--(('
-            f'OFFSET({ctx.cell("소정근무시간")},-6,0,5,1)+'
-            f'OFFSET({ctx.cell("휴일근무시간")},-6,0,5,1)'
-            f')>=8))=5'
+            f'COUNTIF(OFFSET({ctx.cell("실근무시간")},-6,0,6,1),">0")>=5,'
+            f'SUM(OFFSET({ctx.cell("소정근무시간")},-6,0,6,1))+'
+            f'SUM(OFFSET({ctx.cell("휴일근무시간")},-6,0,6,1))>=40'
             f'),8,0),0)'
         ),
         number_format="0",
@@ -189,8 +189,8 @@ personal_formula_columns = [
 # ---------------------------------------------------------------------------
 # 개인 시트: 우측 요약 영역
 #
-# 2~12행은 신원·시급·근무시간 집계, 14~21행은 지급 항목, 23~37행은
-# 공제 항목, 39행은 최종 차인지급액이다. start_row는 명세서의 배치를
+# 2~12행은 신원·시급·근무시간 집계, 14~22행은 지급 관련 항목, 24~38행은
+# 공제 항목, 40행은 최종 차인지급액이다. start_row는 명세서의 배치를
 # 고정하므로 변경할 때 다른 요약 셀 참조도 함께 확인해야 한다.
 # ---------------------------------------------------------------------------
 personal_summary_formulas = [
@@ -347,24 +347,32 @@ personal_summary_formulas = [
         number_format="#,##0",
         start_row=21,
     ),
+    SummaryFormula(
+        label="특근식대비",
+        # 개인별 시트에서 담당자가 직접 입력한다. 지급합계에는 포함하지 않고
+        # 최종 차인지급액에만 더한다.
+        formula=None,
+        number_format="#,##0",
+        start_row=22,
+    ),
     *[
         # 급여대장에 입력된 공제 정보를 개인 명세의 공제 영역으로 가져온다.
         payroll_lookup_summary(label, start_row)
         for label, start_row in [
-            ("고용보험", 23),
-            ("고용보험정산", 24),
-            ("국민연금", 25),
-            ("건강보험", 26),
-            ("건강보험정산", 27),
-            ("장기요양", 28),
-            ("장기요양정산", 29),
-            ("환급금이자", 30),
-            ("관리비", 31),
-            ("식대비", 32),
-            ("소득세", 33),
-            ("지방소득세", 34),
-            ("지방소득세정산", 35),
-            ("기타공제", 36),
+            ("고용보험", 24),
+            ("고용보험정산", 25),
+            ("국민연금", 26),
+            ("건강보험", 27),
+            ("건강보험정산", 28),
+            ("장기요양", 29),
+            ("장기요양정산", 30),
+            ("환급금이자", 31),
+            ("관리비", 32),
+            ("식대비", 33),
+            ("소득세", 34),
+            ("지방소득세", 35),
+            ("지방소득세정산", 36),
+            ("기타공제", 37),
         ]
     ],
     SummaryFormula(
@@ -373,15 +381,16 @@ personal_summary_formulas = [
             f"=SUM({ctx.summary_cell('고용보험')},{ctx.summary_cell('고용보험정산')},{ctx.summary_cell('국민연금')},{ctx.summary_cell('건강보험')},{ctx.summary_cell('건강보험정산')},{ctx.summary_cell('장기요양')},{ctx.summary_cell('장기요양정산')},{ctx.summary_cell('환급금이자')},{ctx.summary_cell('관리비')},{ctx.summary_cell('식대비')},{ctx.summary_cell('소득세')},{ctx.summary_cell('지방소득세')},{ctx.summary_cell('지방소득세정산')},{ctx.summary_cell('기타공제')})"
         ),
         number_format="#,##0",
-        start_row=37,
+        start_row=38,
     ),
     SummaryFormula(
         label="차인지급액",
         formula=lambda ctx: (
-            f"={ctx.summary_cell('지급합계')}-{ctx.summary_cell('공제합계')}"
+            f"={ctx.summary_cell('지급합계')}-{ctx.summary_cell('공제합계')}+"
+            f"IF({ctx.summary_cell('특근식대비')}=\"\",0,{ctx.summary_cell('특근식대비')})"
         ),
         number_format="#,##0",
-        start_row=39,
+        start_row=40,
     )
 ]
 
@@ -517,6 +526,15 @@ overall_formula_columns = [
         formula=lambda ctx: ctx.vlookup_summary(
             "사용자ID",
             "지급합계",
+            default=0,
+        ),
+        number_format="0",
+    ),
+    OverallFormula(
+        header="특근식대비",
+        formula=lambda ctx: ctx.vlookup_summary(
+            "사용자ID",
+            "특근식대비",
             default=0,
         ),
         number_format="0",

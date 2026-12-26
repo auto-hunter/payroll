@@ -134,7 +134,11 @@ def fill_missing_dates(
     df: pd.DataFrame,
     target_month: str = TARGET_MONTH,
 ) -> pd.DataFrame:
-    """대상 월을 넘지 않는 범위에서 사용자별 누락 날짜 행을 채운다."""
+    """대상 월의 모든 날짜를 사용자별로 채운다.
+
+    출퇴근 기록이 없는 날짜도 개인별 시트에 한 행씩 나타나도록 대상 월의
+    1일부터 말일까지 달력을 만든 뒤 각 사용자의 실제 근무 기록과 병합한다.
+    """
     if df is None or df.empty:
         return df.copy() if df is not None else pd.DataFrame()
 
@@ -147,15 +151,33 @@ def fill_missing_dates(
     work_dates = pd.to_datetime(working[WORK_DATE_COL], errors="coerce").dt.normalize()
     if work_dates.isna().any():
         raise ValueError(f"{WORK_DATE_COL} 컬럼에 날짜로 변환할 수 없는 값이 있습니다.")
+    working[WORK_DATE_COL] = work_dates
+    duplicate_work_dates = working.duplicated(["사용자ID", WORK_DATE_COL], keep=False)
+    if duplicate_work_dates.any():
+        duplicate_keys = (
+            working.loc[duplicate_work_dates, ["사용자ID", WORK_DATE_COL]]
+            .drop_duplicates()
+            .astype(str)
+            .agg(" / ".join, axis=1)
+            .tolist()
+        )
+        raise ValueError(
+            "달력 생성 전 사용자별 근무일자가 중복되었습니다: "
+            + ", ".join(duplicate_keys)
+        )
 
     normalized_target_month = str(target_month).strip()
     if not re.fullmatch(r"\d{4}-\d{2}", normalized_target_month):
         raise ValueError("target_month는 YYYY-MM 형식이어야 합니다.")
 
     target_period = pd.Period(normalized_target_month, freq="M")
+    target_month_start = target_period.start_time.normalize()
     target_month_end = target_period.end_time.normalize()
-    fill_end = min(work_dates.max(), target_month_end)
-    full_dates = pd.date_range(start=work_dates.min(), end=fill_end, freq="D")
+    full_dates = pd.date_range(
+        start=target_month_start,
+        end=target_month_end,
+        freq="D",
+    )
     calendar = pd.DataFrame(
         {
             WORK_DATE_COL: full_dates,
@@ -167,13 +189,17 @@ def fill_missing_dates(
     if WEEKDAY_COL not in output_columns:
         output_columns.append(WEEKDAY_COL)
 
-    working[WORK_DATE_COL] = work_dates
     groups = working.groupby(["사용자ID", "이름"], dropna=False, sort=False)
     filled_groups = []
 
     for _, person_df in groups:
         person_df = person_df.drop(columns=[WEEKDAY_COL], errors="ignore")
-        filled = calendar.merge(person_df, on=WORK_DATE_COL, how="left")
+        filled = calendar.merge(
+            person_df,
+            on=WORK_DATE_COL,
+            how="left",
+            validate="one_to_one",
+        )
 
         actual_rows_after_target = person_df.loc[
             person_df[WORK_DATE_COL] > target_month_end

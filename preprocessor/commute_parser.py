@@ -181,6 +181,89 @@ def validate_and_correct_commute_records(df: pd.DataFrame) -> pd.DataFrame:
     return working
 
 
+def consolidate_unique_work_dates(df: pd.DataFrame) -> pd.DataFrame:
+    """사용자별 근무일자를 한 행으로 병합하고 유일성을 보장한다.
+
+    근무일자 보정 과정에서 기존 날짜와 겹친 행이 생길 수 있으므로 모든
+    보정이 끝난 뒤 호출한다. 동일 사용자·근무일자의 출근시간은 가장 이른
+    값, 퇴근시간은 가장 늦은 값을 사용한다. 이름과 등록사업장이 서로
+    다르면 잘못된 직원을 합치지 않도록 오류를 발생시킨다.
+    """
+    if df is None or df.empty:
+        return df.copy() if df is not None else pd.DataFrame()
+
+    required_columns = (USER_ID_COL, WORK_DATE_COL, START_COL, END_COL)
+    missing_columns = [column for column in required_columns if column not in df.columns]
+    if missing_columns:
+        raise KeyError(
+            f"근무일자 병합에 필요한 컬럼이 없습니다: {', '.join(missing_columns)}"
+        )
+
+    working = df.copy()
+    working[WORK_DATE_COL] = pd.to_datetime(
+        working[WORK_DATE_COL], errors="coerce"
+    ).dt.normalize()
+    if working[WORK_DATE_COL].isna().any():
+        raise ValueError(f"{WORK_DATE_COL} 컬럼에 날짜로 변환할 수 없는 값이 있습니다.")
+
+    identity_columns = [
+        column for column in ("이름", COMPANY_COL) if column in working.columns
+    ]
+    merged_rows = []
+
+    for (user_id, work_date), group in working.groupby(
+        [USER_ID_COL, WORK_DATE_COL], sort=False, dropna=False
+    ):
+        for column in identity_columns:
+            values = group[column].dropna().unique()
+            if len(values) > 1:
+                raise ValueError(
+                    f"{user_id}의 {work_date:%Y-%m-%d} {column} 값이 서로 다릅니다: "
+                    + ", ".join(map(str, values))
+                )
+
+        merged = group.iloc[0].copy()
+        starts = pd.to_datetime(group[START_COL], errors="coerce").dropna()
+        ends = pd.to_datetime(group[END_COL], errors="coerce").dropna()
+        merged[START_COL] = starts.min() if not starts.empty else pd.NaT
+        merged[END_COL] = ends.max() if not ends.empty else pd.NaT
+
+        if pd.notna(merged[START_COL]) and pd.notna(merged[END_COL]):
+            duration = merged[END_COL] - merged[START_COL]
+            if duration < pd.Timedelta(0) or duration > pd.Timedelta(hours=MAX_WORK_HOURS):
+                raise ValueError(
+                    f"{user_id}의 {work_date:%Y-%m-%d} 병합 근무시간이 "
+                    f"허용 범위(0~{MAX_WORK_HOURS}시간)를 벗어났습니다."
+                )
+
+        shift_conflict = False
+        if INFERRED_SHIFT_COL in group.columns:
+            shifts = [
+                str(value).strip()
+                for value in group[INFERRED_SHIFT_COL].dropna()
+                if str(value).strip()
+            ]
+            shift_conflict = len(set(shifts)) > 1
+            merged[INFERRED_SHIFT_COL] = shifts[0] if len(set(shifts)) == 1 else ""
+
+        if COMMUTE_VALIDATION_REASON_COL in group.columns:
+            reasons = dict.fromkeys(
+                str(value).strip()
+                for value in group[COMMUTE_VALIDATION_REASON_COL].dropna()
+                if str(value).strip()
+            )
+            if shift_conflict:
+                reasons["중복 행의 근무조 판단이 서로 다름"] = None
+            merged[COMMUTE_VALIDATION_REASON_COL] = ", ".join(reasons)
+
+        merged_rows.append(merged)
+
+    result = pd.DataFrame(merged_rows, columns=working.columns).reset_index(drop=True)
+    if result.duplicated([USER_ID_COL, WORK_DATE_COL]).any():
+        raise RuntimeError("사용자별 근무일자 유일성 보장에 실패했습니다.")
+    return result
+
+
 def parse_commute_logs_sequential(df: pd.DataFrame) -> pd.DataFrame:
     """이벤트 순서에 따라 출근과 다음 퇴근을 하나의 근무 건으로 조합한다.
 

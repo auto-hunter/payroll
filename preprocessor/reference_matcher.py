@@ -31,9 +31,11 @@ def add_nearest_reference_logs(
     존재하는 출근 또는 퇴근 시간을 요일·교대일별 근무 일정과 비교해
     가장 가능성 높은 근무 형태를 먼저 선택한다. 그 일정의 누락 예정
     시각을 기준으로 동일 사용자의 일반 출입 기록 중 가장 가까운 값을
-    ``출근참고시간`` 또는 ``퇴근참고시간``에 기록한다. 둘 다 있거나
-    둘 다 없는 행, 일정을 특정할 수 없는 행, 허용 오차를 넘는 기록은
-    추천하지 않는다.
+    ``출근참고시간`` 또는 ``퇴근참고시간``에 기록한다. 실제 출퇴근이
+    모두 없으면 일정별 출근·퇴근 예정시각에 가까운 참고 로그의 개수와
+    시간 차이를 비교해 하나의 일정을 특정할 수 있을 때만 추천한다.
+    실제 출퇴근이 모두 있거나, 일정이 동률이거나, 허용 오차를 넘는
+    기록은 추천하지 않는다.
     """
     if commute_df is None:
         return pd.DataFrame()
@@ -157,8 +159,46 @@ def add_nearest_reference_logs(
 
         has_start = pd.notna(actual_times[START_COL].iloc[position])
         has_end = pd.notna(actual_times[END_COL].iloc[position])
-        # 한쪽만 있어야 나머지 한쪽의 근무 일정을 추정할 수 있다.
-        if has_start == has_end:
+        # 실제 출퇴근이 모두 있으면 참고시간이 필요하지 않다.
+        if has_start and has_end:
+            continue
+
+        if not has_start and not has_end:
+            reference_candidates = []
+            for schedule_name, rule in _get_schedules(work_dates.iloc[position]).items():
+                matches = {}
+                total_difference = pd.Timedelta(0)
+                for missing_time_col in (START_COL, END_COL):
+                    scheduled_time = work_dates.iloc[position] + pd.Timedelta(
+                        rule[missing_time_col]
+                    )
+                    nearest = _find_nearest_reference(user_id, scheduled_time)
+                    if nearest is None:
+                        continue
+                    matches[missing_time_col] = nearest[0]
+                    total_difference += nearest[1]
+
+                if matches:
+                    reference_candidates.append(
+                        (-len(matches), total_difference, schedule_name, matches)
+                    )
+
+            if not reference_candidates:
+                continue
+
+            reference_candidates.sort(key=lambda candidate: candidate[:2])
+            best_candidate = reference_candidates[0]
+            if (
+                len(reference_candidates) > 1
+                and reference_candidates[1][:2] == best_candidate[:2]
+            ):
+                continue
+
+            for missing_time_col, reference in best_candidate[3].items():
+                reference_time_col = REFERENCE_OUTPUT_COLUMNS[missing_time_col]
+                working.iat[
+                    position, working.columns.get_loc(reference_time_col)
+                ] = reference["_참고일시"]
             continue
 
         if has_start:

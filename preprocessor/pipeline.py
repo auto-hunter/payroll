@@ -11,6 +11,7 @@ from preprocessor.calendar_enricher import (
     filter_work_records_by_target_month,
 )
 from preprocessor.commute_parser import (
+    consolidate_unique_work_dates,
     parse_commute_logs_sequential,
     validate_and_correct_commute_records,
 )
@@ -26,6 +27,7 @@ def preprocess_commute_logs(raw_df: pd.DataFrame) -> pd.DataFrame:
     # df = parse_commute_logs(df)
     df = parse_commute_logs_sequential(df)
     df = validate_and_correct_commute_records(df)
+    df = consolidate_unique_work_dates(df)
     df = filter_work_records_by_target_month(df)
     df = add_weekday_column(df)
     df = adjust_commute_time_columns(df)

@@ -150,14 +150,15 @@ class SummaryFormula:
 
     Args:
         label: 요약 항목의 제목.
-        formula: 데이터 범위를 이용해 값 셀의 수식을 만드는 함수.
+        formula: 데이터 범위를 이용해 값 셀의 수식을 만드는 함수. ``None``이면
+            사용자가 직접 입력할 수 있도록 값 셀을 비워 둔다.
         number_format: 값 셀에 적용할 선택적인 표시 형식.
         start_row: 이 요약 항목을 기록할 행. 생략하면 선언 순서에 따라
             헤더 다음 행부터 배치한다.
     """
 
     label: str
-    formula: SummaryFormulaBuilder
+    formula: SummaryFormulaBuilder | None
     number_format: str | None = None
     start_row: int | None = None
 
@@ -301,12 +302,13 @@ def apply_summary_formulas(
     )
 
     for rule, label, row in prepared_rules:
-        formula = rule.formula(context)
-        if not isinstance(formula, str) or not formula.startswith("="):
-            raise ValueError(f"{label} 요약 수식은 '='으로 시작해야 합니다.")
-
         worksheet.cell(row, label_column, label)
-        value_cell = worksheet.cell(row, value_column, formula)
+        value_cell = worksheet.cell(row, value_column)
+        if rule.formula is not None:
+            formula = rule.formula(context)
+            if not isinstance(formula, str) or not formula.startswith("="):
+                raise ValueError(f"{label} 요약 수식은 '='으로 시작해야 합니다.")
+            value_cell.value = formula
         if rule.number_format is not None:
             value_cell.number_format = rule.number_format
 

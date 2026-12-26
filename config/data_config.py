@@ -1,12 +1,12 @@
 # 데이터파일 이름
 
-INPUT_FILE_NAME = "caps_rawdata_2610_02.xls"
+INPUT_FILE_NAME = "caps_rawdata_2611_01.xls"
 DEDUCT_FILE_NAME = "master_factory_worker.xlsx"
 
 # 1. 월별 설정
-TARGET_MONTH = "2026-10" # 계산 월
-HOLIDAY_DATES = ["2026-10-03", "2026-10-05", "2026-10-09"] # 공휴일
-SHIFT_DATES = ["2026-10-04", "2026-10-25"] # 교대일
+TARGET_MONTH = "2026-11" # 계산 월
+HOLIDAY_DATES = [""] # 공휴일
+SHIFT_DATES = [""] # 교대일
 
 
 # 2. 캡스 파일 설정
@@ -120,6 +120,12 @@ REFERENCE_WORK_SCHEDULES = {
         "shift_day": True,
         START_COL: "12h",
         END_COL: "1d 8h",
+    },
+    "토요일주간": {
+        "weekdays": ("토",),
+        "shift_day": False,
+        START_COL: "8h",
+        END_COL: "19h",
     },
     "토요일야간": {
         "weekdays": ("토",),
