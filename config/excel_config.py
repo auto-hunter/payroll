@@ -93,8 +93,11 @@ personal_formula_columns = [
     ),
     FormulaColumn(
         header="실근무시간",
+        # 총근무시간이 5시간을 초과할 때만 식사시간 1시간을 공제한다.
+        # 5시간 이하의 단시간 근무는 식사 없이 퇴근한 것으로 보아 공제하지 않는다.
         formula=lambda ctx: (
-            f"=MAX({ctx.cell('총근무시간')} - 1, 0)"
+            f"=MAX({ctx.cell('총근무시간')} - "
+            f"IF({ctx.cell('총근무시간')} > 5, 1, 0), 0)"
         ),
         number_format="0"
     ),
